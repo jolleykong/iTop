@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  iTop 生产数据模型 delta（环境 production-build，最后加载、优先级最高）
+
+  用途：给 DBServer 增加"监听地址"字段 db_listener_ip。
+  背景：ODBC 对象的监听地址即数据库对外的规范化网络地址（Oracle RAC SCAN IP），
+        原 iTop DBServer 类无 IP 字段，地址只存在于 Zabbix，无法进 CMDB。
+        cipipe 采集该地址并写入本字段，宿主关联仍由 system_id 精确定位。
+
+  部署：由 tools/apply-datamodel.sh 复制到 data/production-build.delta.xml，
+        走 unattended-install 重编译。脚本会先清缓存/prev（见下）。
+
+  ⚠️ 三个必踩的坑（2026-11-29，务必勿回退脚本里的清理步骤）：
+  1. delta 只放 <fields> 字段定义。不要加 <dictionaries>（含字典段会让整个
+     delta 被静默跳过）；也不要加 <presentation> 的 item define（同 delta 里
+     presentation 引用新字段会导致字段定义不进模型）。缺 UI 展示/中文标签时
+     iTop 用 attcode 显示，字段通过 REST/OQL 正常读写，治理字段可接受。
+  2. setup 的权威 delta 是 <target_env>.delta.xml；upgrade 先编译到
+     <env>-build，DoCompile 读 <env>-build.delta.xml。两个文件都放最稳。
+  3. 重编译前必须清 env-<env>-build / data/cache-<env>* / <env>.delta.prev.xml。
+     prev 文件存在会让 iTop 认为 delta 未变而跳过；cache 若被 root 拥有
+     www-data 无法清理，会复用旧缓存导致字段不进模型。
+-->
+<itop_design xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="3.3">
+  <classes>
+    <class id="DBServer" _delta="must_exist">
+      <fields>
+        <field id="db_listener_ip" xsi:type="AttributeString" _delta="define">
+          <sql>db_listener_ip</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+      </fields>
+    </class>
+  </classes>
+</itop_design>

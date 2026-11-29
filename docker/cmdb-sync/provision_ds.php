@@ -100,8 +100,13 @@ $aDsDefs = [
             // delete_policy_update=status:inactive 要有初值才能正确淘汰。
             // 线上此前 112/114 台 status=NULL 的根因就是本字段没进 DS。
             ['attcode' => 'status', 'reconcile' => false, 'update' => true],
-            // system_id 必填：承载 FunctionalCI（由 {$ORACLE.HOST} 反查 OS host 得出）
+            // system_id 必填：承载 FunctionalCI（由 inventory.name 精确反查 OS host 得出）
             ['attcode' => 'system_id', 'reconcile' => false, 'update' => true, 'extkey' => true],
+            // db_listener_ip（2026-11-29）：DB 的 ODBC 监听地址（RAC SCAN IP），
+            // 由 delta 模型给 DBServer 新增的文本字段。update=true 让 Synchro 写入，
+            // 不设 reconcile（非身份字段）。回环/空值 cipipe 侧留空，不覆盖已有值由
+            // itop_load 的 _sql_val 兜底。
+            ['attcode' => 'db_listener_ip', 'reconcile' => false, 'update' => true],
         ],
     ],
     [
