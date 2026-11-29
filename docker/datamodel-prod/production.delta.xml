@@ -186,6 +186,37 @@
           <extkey_attcode>dbcluster_id</extkey_attcode>
           <target_attcode>name</target_attcode>
         </field>
+        <!-- 拓扑形态（kkv-3.1.5）：把「这台库属于哪种部署形态」显式化。
+
+             为什么不靠 dbcluster_id 为空来推断单点：
+             空值无法区分「真单点」和「还没归类」，是 CMDB 里最典型的歧义源。
+             也不给单点库造 1 成员集群 —— 那会把同一事实说两遍，
+             并让 DBCluster 从「集群」退化成「地址表」。
+
+             取值优先级（由 cipipe dbclusters.classify 派生，见该模块注释）：
+               rac-member  属于某个 DBCluster（84 台）
+               unknown     宿主未解析/占位 CI，无法判定（ZBX-*-Unassigned）
+               local-only  监听地址为回环或空：仅本机可达，非对外入口
+               standalone  其余：单实例独占宿主，或单机多库 -->
+        <field id="db_topology" xsi:type="AttributeEnum" _delta="define">
+          <sql>db_topology</sql>
+          <values>
+            <value id="rac-member">
+              <code>rac-member</code>
+            </value>
+            <value id="standalone">
+              <code>standalone</code>
+            </value>
+            <value id="local-only">
+              <code>local-only</code>
+            </value>
+            <value id="unknown">
+              <code>unknown</code>
+            </value>
+          </values>
+          <default_value>unknown</default_value>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
       </fields>
     </class>
   </classes>
@@ -193,9 +224,13 @@
 <!--
   iTop 生产数据模型 delta（环境 production-build，最后加载、优先级最高）
 
-  用途（2026-11-29，两批变更累积）：
+  用途（2026-11-29，三批变更累积）：
     1. DBServer 增加「监听地址」db_listener_ip（kkv-3.1.3）
     2. 新增 DBCluster（数据库集群 / 共享监听服务组）+ DBServer.dbcluster_id（kkv-3.1.4）
+    3. DBServer 增加「拓扑形态」db_topology 枚举（kkv-3.1.5）：显式区分
+       rac-member / standalone / local-only / unknown，终结「dbcluster_id 为空
+       到底是单点还是没归类」的歧义。单点库不造 1 成员集群 —— 它的容器就是
+       宿主本身（system_id），服务链在单点处自然终止。
 
   为什么要有 DBCluster 这一层
   ===========================

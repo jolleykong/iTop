@@ -1,6 +1,7 @@
 #!/bin/sh
 # 在 10.0.1.116 上重编译 iTop 数据模型以应用 production.delta.xml
-# （当前：给 DBServer 增加 db_listener_ip 字段）
+# （当前累计：db_listener_ip kkv-3.1.3 / DBCluster+dbcluster_id kkv-3.1.4 /
+#   db_topology kkv-3.1.5）
 #
 # 用法（root，在 10.0.1.116 上）：
 #   sh /opt/itop/apply-datamodel.sh            # 正式执行
@@ -85,6 +86,9 @@ echo "=== [8/8] 验证：表/列存在 + REST 类可见 + 外键可读 ==="
 echo "-- dbserver 新列 --"
 mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
   "SHOW COLUMNS FROM dbserver LIKE 'dbcluster%'" | cut -f1
+echo "-- dbserver.db_topology（kkv-3.1.5） --"
+mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
+  "SHOW COLUMNS FROM dbserver LIKE 'db_topology'" | cut -f1,2
 echo "-- dbcluster 表 --"
 mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
   "SHOW COLUMNS FROM dbcluster" 2>/dev/null | cut -f1 | tr '\n' ' '
@@ -96,13 +100,13 @@ curl -s -X POST -d "auth_user=$ITOP_USER&auth_pwd=$ITOP_ADMIN_PWD" \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print("  code=%s message=%s" % (d.get("code"), d.get("message")))'
 echo "-- REST：DBServer 新外键是否可读 --"
 curl -s -X POST -d "auth_user=$ITOP_USER&auth_pwd=$ITOP_ADMIN_PWD" \
-  --data-urlencode 'json_data={"operation":"core/get","class":"DBServer","key":"SELECT DBServer","output_fields":"id,name,dbcluster_id,dbcluster_name"}' \
+  --data-urlencode 'json_data={"operation":"core/get","class":"DBServer","key":"SELECT DBServer","output_fields":"id,name,dbcluster_id,dbcluster_name,db_topology"}' \
   'http://127.0.0.1:8081/webservices/rest.php?version=1.3' \
   | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
 o=list((d.get("objects") or {}).values())
 f=(o[0].get("fields",{}) if o else {})
-print("  objects=%d  dbcluster_id visible=%s  dbcluster_name visible=%s" %
-      (len(o), "dbcluster_id" in f, "dbcluster_name" in f))'
+print("  objects=%d  dbcluster_id visible=%s  dbcluster_name visible=%s  db_topology 示例=%s" %
+      (len(o), "dbcluster_id" in f, "dbcluster_name" in f, f.get("db_topology")))'
 echo "完成。备份目录：$BKP"
