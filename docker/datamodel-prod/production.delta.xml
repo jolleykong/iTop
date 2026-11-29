@@ -1,36 +1,244 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<itop_design xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="3.3" load="strict">
+  <classes>
+    <!-- 数据库集群 / 共享监听服务组：一个对外入口地址 + 一组实例
+         ⚠️ _created_in 必填（模块归属）：官方 delta 里所有新类的 define 都带
+         这个属性，缺失时该类在编译阶段被丢弃；更糟的是同一 delta 文件里的
+         其它修改（如 DBServer 的新字段）也会一起不生效 —— 2026-11-29 实测：
+         delta 无异常、编译打印 installed!，但 DBCluster 与 db_listener_ip
+         一个都没进模型。 -->
+    <class id="DBCluster" _created_in="itop-config-mgmt" _delta="define">
+      <parent>FunctionalCI</parent>
+      <properties>
+        <category>bizmodel,searchable</category>
+        <abstract>false</abstract>
+        <key_type>autoincrement</key_type>
+        <db_table>dbcluster</db_table>
+        <db_key_field>id</db_key_field>
+        <db_final_class_field/>
+        <naming>
+          <attributes>
+            <attribute id="name"/>
+          </attributes>
+          <complementary_attributes>
+            <attribute id="organization_name"/>
+          </complementary_attributes>
+        </naming>
+        <style>
+          <icon>../../images/icons/icons8-database-custom.svg</icon>
+        </style>
+        <reconciliation>
+          <attributes>
+            <attribute id="name"/>
+            <attribute id="org_id"/>
+            <attribute id="organization_name"/>
+          </attributes>
+        </reconciliation>
+      </properties>
+      <fields>
+        <!-- 集群对外服务地址：Oracle RAC 即 SCAN IP；其他共享监听库即共享监听地址。
+             这是"地址上移集群"的落点 —— 实例侧只保留接入地址快照。 -->
+        <field id="listener_ip" xsi:type="AttributeString">
+          <sql>listener_ip</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+        <!-- 集群形态：oracle-rac / shared-listener。由 cipipe 按
+             「地址 → 宿主数/实例数」派生，供看板与报表区分。 -->
+        <field id="cluster_type" xsi:type="AttributeString">
+          <sql>cluster_type</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+        <!-- 成员实例：DBServer.dbcluster_id 的反向集合 -->
+        <field id="dbservers_list" xsi:type="AttributeLinkedSet">
+          <linked_class>DBServer</linked_class>
+          <ext_key_to_me>dbcluster_id</ext_key_to_me>
+          <edit_mode>in_place</edit_mode>
+          <tracking_level>all</tracking_level>
+          <count_min>0</count_min>
+          <count_max>0</count_max>
+        </field>
+      </fields>
+      <presentation>
+        <details>
+          <items>
+            <item id="col:col1">
+              <items>
+                <item id="fieldset:ConfigMgmt:baseinfo">
+                  <items>
+                    <item id="name">
+                      <rank>10</rank>
+                    </item>
+                    <item id="org_id">
+                      <rank>20</rank>
+                    </item>
+                    <item id="listener_ip">
+                      <rank>30</rank>
+                    </item>
+                    <item id="cluster_type">
+                      <rank>40</rank>
+                    </item>
+                  </items>
+                  <rank>10</rank>
+                </item>
+                <item id="fieldset:Software:moreinfo">
+                  <items>
+                    <item id="dbservers_list">
+                      <rank>10</rank>
+                    </item>
+                  </items>
+                  <rank>20</rank>
+                </item>
+              </items>
+              <rank>10</rank>
+            </item>
+            <item id="col:col2">
+              <items>
+                <item id="fieldset:ConfigMgmt:otherinfo">
+                  <items>
+                    <item id="description">
+                      <rank>10</rank>
+                    </item>
+                    <item id="groups_list">
+                      <rank>20</rank>
+                    </item>
+                  </items>
+                  <rank>20</rank>
+                </item>
+              </items>
+              <rank>20</rank>
+            </item>
+            <item id="contacts_list">
+              <rank>70</rank>
+            </item>
+            <item id="documents_list">
+              <rank>80</rank>
+            </item>
+          </items>
+        </details>
+        <default_search>
+          <items>
+            <item id="friendlyname">
+              <rank>10</rank>
+            </item>
+            <item id="listener_ip">
+              <rank>20</rank>
+            </item>
+            <item id="org_id">
+              <rank>30</rank>
+            </item>
+          </items>
+        </default_search>
+        <search>
+          <items>
+            <item id="name">
+              <rank>10</rank>
+            </item>
+            <item id="listener_ip">
+              <rank>20</rank>
+            </item>
+            <item id="cluster_type">
+              <rank>30</rank>
+            </item>
+            <item id="org_id">
+              <rank>40</rank>
+            </item>
+          </items>
+        </search>
+        <list>
+          <items>
+            <item id="org_id">
+              <rank>10</rank>
+            </item>
+            <item id="listener_ip">
+              <rank>20</rank>
+            </item>
+            <item id="cluster_type">
+              <rank>30</rank>
+            </item>
+          </items>
+        </list>
+      </presentation>
+      <methods/>
+    </class>
+
+    <class id="DBServer" _delta="must_exist">
+      <fields>
+        <!-- ⚠️ 必须是 define 而不是 must_exist：iTop 的 delta 是叠加在**源码
+             datamodel**（datamodels/2.x）上的，不是叠加在已编译的 env 上。
+             db_listener_ip 只存在于本 delta（源码里没有），写 must_exist 会让
+             整个 delta 的加载静默失败 —— 本次实测：编译仍打印 installed!，
+             但 DBCluster 类与 dbcluster_id 列一个都没进模型。 -->
+        <field id="db_listener_ip" xsi:type="AttributeString" _delta="define">
+          <sql>db_listener_ip</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+        <!-- 所属集群。可空：单实例库/单机多实例库不属于任何集群。 -->
+        <field id="dbcluster_id" xsi:type="AttributeExternalKey" _delta="define">
+          <sql>dbcluster_id</sql>
+          <target_class>DBCluster</target_class>
+          <is_null_allowed>true</is_null_allowed>
+          <on_target_delete>DEL_MANUAL</on_target_delete>
+        </field>
+        <field id="dbcluster_name" xsi:type="AttributeExternalField" _delta="define">
+          <extkey_attcode>dbcluster_id</extkey_attcode>
+          <target_attcode>name</target_attcode>
+        </field>
+      </fields>
+    </class>
+  </classes>
+</itop_design>
 <!--
   iTop 生产数据模型 delta（环境 production-build，最后加载、优先级最高）
 
-  用途：给 DBServer 增加"监听地址"字段 db_listener_ip。
-  背景：ODBC 对象的监听地址即数据库对外的规范化网络地址（Oracle RAC SCAN IP），
-        原 iTop DBServer 类无 IP 字段，地址只存在于 Zabbix，无法进 CMDB。
-        cipipe 采集该地址并写入本字段，宿主关联仍由 system_id 精确定位。
+  用途（2026-11-29，两批变更累积）：
+    1. DBServer 增加「监听地址」db_listener_ip（kkv-3.1.3）
+    2. 新增 DBCluster（数据库集群 / 共享监听服务组）+ DBServer.dbcluster_id（kkv-3.1.4）
+
+  为什么要有 DBCluster 这一层
+  ===========================
+  实测 114 台 DBServer：33 个监听地址里 11 个被多实例共享，其中 10 个地址
+  跨越多台宿主（.56→zydb11+zydb12 共 16 实例、.96→zydb51+zydb52 共 12 实例…）。
+  Oracle RAC 的 SCAN IP 是**一组节点共享的入口地址**，把它挂在单个实例上
+  表达不了「一个入口 → 多个节点 → 多个实例」这个事实。
+  所以地址上移到集群层，实例只持有指向集群的外键：
+
+      DBCluster(1) ──listener_ip──> N × DBServer ──system_id──> 1 × Server(宿主)
+
+  关系语义（重要，勿改）：
+    · DBServer → Server（system_id）：物理归属，宿主由 inventory.name 精确落，
+      不走 IP 反查（SCAN IP 反查必然命中别的 DB 实例）。
+    · DBServer → DBCluster（dbcluster_id）：逻辑分组，只有「同一监听地址被
+      ≥2 台不同宿主使用」才建集群；单机多实例（同宿主多实例共享监听）不建，
+      因为那不是集群，只是同主机多库。
+
+  为什么 DBCluster 不通过 Synchro 装载
+  =====================================
+  集群是从实例观察**派生**的对象（数量 10 量级），没有独立数据源；
+  走 REST core/upsert（cipipe `dbclusters.py`）比新开 DS 简单且无暂存表列迁移问题。
+  因此本 delta 只定义类与外键，不需要 provision_ds.php 登记。
 
   部署：由 tools/apply-datamodel.sh 复制到 data/production-build.delta.xml，
         走 unattended-install 重编译。脚本会先清缓存/prev（见下）。
 
-  ⚠️ 三个必踩的坑（2026-11-29，务必勿回退脚本里的清理步骤）：
-  1. delta 只放 <fields> 字段定义。不要加 <dictionaries>（含字典段会让整个
-     delta 被静默跳过）；也不要加 <presentation> 的 item define（同 delta 里
-     presentation 引用新字段会导致字段定义不进模型）。缺 UI 展示/中文标签时
-     iTop 用 attcode 显示，字段通过 REST/OQL 正常读写，治理字段可接受。
+  ⚠️ 四个必踩的坑（2026-11-29 实测，务必勿回退）：
+  0. **根节点必须紧跟在 <?xml?> 之后，前面不能有任何注释**。
+     ModelFactory::LoadModule 用 `$oDocument->childNodes->item(0)` 取 delta 根，
+     iTop 关闭了空白节点保留但**注释节点不会被移除** —— 文件头有大段注释时
+     取到的是注释，`LoadDelta` 首行 `instanceof DOMElement` 判否后直接 return，
+     整个 delta 被静默忽略：编译仍打印 installed!、无任何异常、模型一点没变。
+     （这就是本文件最初的形态，白折腾三轮。）结论：**注释放文件尾**。
+     另外根节点加 `load="strict"`，让后续错误变成显式异常而不是静默跳过。
+  1. define 新类必须带 `_created_in="<模块code>"`，否则类在编译阶段丢失。
+     给**已有类**加字段时，delta 里只放 <fields>，不要带 <presentation> 的
+     item define —— 同一 delta 里 presentation 引用新字段会让字段定义静默不进模型。
+     但 **define 新类**必须自带完整 <presentation>（search/list/details），
+     否则类编译不出来或列表页空白。这是两条不同的规则，别混。
   2. setup 的权威 delta 是 <target_env>.delta.xml；upgrade 先编译到
      <env>-build，DoCompile 读 <env>-build.delta.xml。两个文件都放最稳。
   3. 重编译前必须清 env-<env>-build / data/cache-<env>* / <env>.delta.prev.xml。
      prev 文件存在会让 iTop 认为 delta 未变而跳过；cache 若被 root 拥有
      www-data 无法清理，会复用旧缓存导致字段不进模型。
 -->
-<itop_design xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="3.3">
-  <classes>
-    <class id="DBServer" _delta="must_exist">
-      <fields>
-        <field id="db_listener_ip" xsi:type="AttributeString" _delta="define">
-          <sql>db_listener_ip</sql>
-          <default_value/>
-          <is_null_allowed>true</is_null_allowed>
-        </field>
-      </fields>
-    </class>
-  </classes>
-</itop_design>

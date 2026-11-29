@@ -21,8 +21,12 @@ cd /opt/itop
 
 echo "=== [1/8] 备份 DB + env-production -> $BKP ==="
 mkdir -p "$BKP"
-docker exec itop-db sh -c 'exec mysqldump -u root -p"$MARIADB_ROOT_PASSWORD" --single-transaction --routines itop' \
-  | gzip > "$BKP/itop.sql.gz"
+# 2026-11-29：iTop 已切外置 MariaDB（kkv-3.1.1），内置 itop-db 容器不再存在，
+# 备份必须走 aiops-mariadb 容器，否则 set -e 直接中断（本次踩到）。
+set -a; . /opt/itop/.env; set +a
+docker exec aiops-mariadb mysqldump -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" \
+  --single-transaction --skip-triggers itop 2>/dev/null | gzip > "$BKP/itop.sql.gz"
+gzip -t "$BKP/itop.sql.gz"
 tar czf "$BKP/env-production.tar.gz" -C /opt/itop env-production
 echo "备份完成：$BKP（回滚时用）"
 
@@ -62,19 +66,43 @@ if [ "$DRY" = "1" ]; then
 fi
 
 echo "=== [6/8] 正式重编译（自动 ALTER TABLE 加列）==="
+# 不 grep 过滤：曾因 `grep -iE 'error|fail|compil|installed'` 把
+# "encountered installation issues!" 过滤掉，误判为成功（本次踩到）。
+# 完整输出落文件，屏幕只看尾部，失败时退出码非 0 直接中断。
 docker exec -u 33 itop-web php /var/www/html/setup/unattended-install/unattended-install.php \
-  --param-file=/tmp/params-crop.xml 2>&1 | grep -iE 'permission denied|error|fail|compil|installed' || true
+  --param-file=/tmp/params-crop.xml > /tmp/setup-out.txt 2>&1 || {
+    echo "!! 编译失败，完整输出如下（最后 60 行）："
+    tail -60 /tmp/setup-out.txt
+    exit 1
+  }
+tail -25 /tmp/setup-out.txt
 
 echo "=== [7/8] 重启 itop-web ==="
 docker restart itop-web
 sleep 7
 
-echo "=== [8/8] 验证：列存在 + REST 可见 ==="
-mysql -h127.0.0.1 -P23306 -uitop -pQueryMyPWD777 -D itop -N -e \
-  "SHOW COLUMNS FROM dbserver LIKE 'db_listener_ip'" | head -1
-set -a; . /opt/itop/.env; set +a
+echo "=== [8/8] 验证：表/列存在 + REST 类可见 + 外键可读 ==="
+echo "-- dbserver 新列 --"
+mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
+  "SHOW COLUMNS FROM dbserver LIKE 'dbcluster%'" | cut -f1
+echo "-- dbcluster 表 --"
+mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
+  "SHOW COLUMNS FROM dbcluster" 2>/dev/null | cut -f1 | tr '\n' ' '
+echo
+echo "-- REST：DBCluster 类是否可见（权限/模型） --"
 curl -s -X POST -d "auth_user=$ITOP_USER&auth_pwd=$ITOP_ADMIN_PWD" \
-  --data-urlencode 'json_data={"operation":"core/get","class":"DBServer","output_fields":"id,db_listener_ip"}' \
+  --data-urlencode 'json_data={"operation":"core/get","class":"DBCluster","key":"SELECT DBCluster","output_fields":"id,name,listener_ip,cluster_type"}' \
   'http://127.0.0.1:8081/webservices/rest.php?version=1.3' \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); o=list((d.get("objects") or {}).values()); f=(o[0].get("fields",{}) if o else {}); print("REST field visible:", "db_listener_ip" in f)'
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print("  code=%s message=%s" % (d.get("code"), d.get("message")))'
+echo "-- REST：DBServer 新外键是否可读 --"
+curl -s -X POST -d "auth_user=$ITOP_USER&auth_pwd=$ITOP_ADMIN_PWD" \
+  --data-urlencode 'json_data={"operation":"core/get","class":"DBServer","key":"SELECT DBServer","output_fields":"id,name,dbcluster_id,dbcluster_name"}' \
+  'http://127.0.0.1:8081/webservices/rest.php?version=1.3' \
+  | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+o=list((d.get("objects") or {}).values())
+f=(o[0].get("fields",{}) if o else {})
+print("  objects=%d  dbcluster_id visible=%s  dbcluster_name visible=%s" %
+      (len(o), "dbcluster_id" in f, "dbcluster_name" in f))'
 echo "完成。备份目录：$BKP"
