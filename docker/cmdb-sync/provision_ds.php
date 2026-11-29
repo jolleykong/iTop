@@ -96,6 +96,10 @@ $aDsDefs = [
         'attrs' => [
             ['attcode' => 'name', 'reconcile' => true, 'update' => true],
             ['attcode' => 'org_id', 'reconcile' => false, 'update' => true, 'extkey' => true],
+            // status 必须登记且 update=true：定制枚举 active/inactive，
+            // delete_policy_update=status:inactive 要有初值才能正确淘汰。
+            // 线上此前 112/114 台 status=NULL 的根因就是本字段没进 DS。
+            ['attcode' => 'status', 'reconcile' => false, 'update' => true],
             // system_id 必填：承载 FunctionalCI（由 {$ORACLE.HOST} 反查 OS host 得出）
             ['attcode' => 'system_id', 'reconcile' => false, 'update' => true, 'extkey' => true],
         ],
@@ -230,19 +234,33 @@ foreach ($aDsDefs as $aDef) {
 }
 
 // 2.5 full_load_periodicity 必须 > 0：引擎在 exec-only 阶段（periodicity=0）会跳过
-//     disappeared->obsolete 处理（LimitDate=1970）。取与 SYNC_INTERVAL_SECONDS 一致的
-//     600s（开发/验证期节奏），保证每轮装载后上一轮未出现的 replica 被正确标记 obsolete。
-//     生产化时与 SYNC_INTERVAL_SECONDS 一并调回 14400。
-$iLoadPeriodicity = 600;
+//     disappeared->obsolete 处理（LimitDate=1970）。
+//
+//     P0 修正（2026-11-29）：原值写死 600，而生产同步周期是 14400，任何额外一次
+//     synchro_exec 都可能把距上次 touch >600s 的整批对象判 disappeared。
+//
+//     新规则（单一权威源 = cipipe 配置中心）：
+//       · 新建 DS（当前值 0）：用环境变量 SYNC_FULL_LOAD_PERIODICITY /
+//         SYNC_INTERVAL_SECONDS（默认 14400）初始化；
+//       · 已有 DS（当前值 > 0）：**不覆盖**。运行期调整一律从 cipipe web
+//         配置中心「应用到 iTop」用 REST 改，provision 重跑不得冲掉；
+//       · 仅当显式设置 SYNC_FULL_LOAD_PERIODICITY 环境变量时才强制归一化
+//         （灾难恢复/全新环境引导用）。
+$iEnvPeriodicity = (int)(getenv('SYNC_FULL_LOAD_PERIODICITY') ?: 0);
+$iEnvInterval = (int)(getenv('SYNC_INTERVAL_SECONDS') ?: 0);
+$iLoadPeriodicity = $iEnvPeriodicity > 0 ? $iEnvPeriodicity
+                  : ($iEnvInterval > 0 ? $iEnvInterval : 14400);
 foreach ($aDsDefs as $aDef) {
     $oDS = findByOQL("SELECT SynchroDataSource WHERE name='" . $aDef['name'] . "'");
     if ($oDS === null) {
         continue;
     }
-    if ((int)$oDS->Get('full_load_periodicity') !== $iLoadPeriodicity) {
+    $iCurrent = (int)$oDS->Get('full_load_periodicity');
+    $bForce = $iEnvPeriodicity > 0;
+    if ($iCurrent <= 0 || ($bForce && $iCurrent !== $iLoadPeriodicity)) {
         $oDS->Set('full_load_periodicity', $iLoadPeriodicity);
         $oDS->DBUpdate();
-        echo "[provision-ds] DS '{$aDef['name']}' full_load_periodicity -> {$iLoadPeriodicity}\n";
+        echo "[provision-ds] DS '{$aDef['name']}' full_load_periodicity {$iCurrent} -> {$iLoadPeriodicity}\n";
     }
 }
 

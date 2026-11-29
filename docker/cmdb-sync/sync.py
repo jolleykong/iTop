@@ -442,6 +442,11 @@ def build_all(hosts: list, oracle_map: dict = None, hv_sn: dict = None, ext_hv_s
             notes.append("tag:type=Database")
             db_row = base_row(h, name, "DBServer", list(notes))
             db_row["description"] = clean("zbx: " + "; ".join(n for n in notes if n))
+            # DBServer.status 是定制枚举 active/inactive（无 obsolete）：
+            # 必须显式给值，否则 114 台里 112 台长期 NULL，
+            # delete_policy_update=status:inactive 淘汰时无初值可写。
+            db_row["status"] = ("inactive" if str(h.get("status")) != "0"
+                                else "active")
             db_row["system_id"] = name  # 自身 Server/VM 对象（同名，引擎按 name 对账）
             by_cls["DBServer"].append(db_row)
             stats["counts"]["DBServer_by_tag"] = stats["counts"].get("DBServer_by_tag", 0) + 1
@@ -482,6 +487,9 @@ def build_all(hosts: list, oracle_map: dict = None, hv_sn: dict = None, ext_hv_s
             if hv_tgt:
                 stats["counts"]["vm_on_real_host"] = stats["counts"].get("vm_on_real_host", 0) + 1
         if cls == "DBServer":
+            # 与 tag 分支一致：显式 status，避免存量 NULL（见 :443）
+            row["status"] = ("inactive" if str(h.get("status")) != "0"
+                             else "active")
             row["system_id"] = (oracle_map or {}).get(name) or DB_HOST_PLACEHOLDER
         by_cls[cls].append(row)
         if cls == "Server" and "phys:unverified" in notes and row.get("managementip"):
@@ -779,8 +787,9 @@ def mysql_exec(sql: str) -> str:
 
 def push(ds_name: str, rows: list, cols: list) -> bool:
     """增量装载（官方采集器模式）：存在暂存行 UPDATE（touch last_seen）、新行 INSERT。
-    stale 淘汰由引擎 Job1 依据 full_load_periodicity（provision 设置，与
-    SYNC_INTERVAL_SECONDS 一致：开发期 600s / 生产 14400s）判定：
+    stale 淘汰由引擎 Job1 依据 full_load_periodicity（默认与
+    SYNC_INTERVAL_SECONDS 一致 14400s；运行期由 cipipe 配置中心「应用到 iTop」
+    统一修改，provision 重跑不再覆盖已有值）判定：
     一个窗口内未被任何轮次 touch 的 replica 判为 disappeared -> delete_policy=update
     标 obsolete。增量模式避免 replica 表膨胀（全量 TRUNCATE+INSERT 每轮都会新建 replica）。"""
     if not rows:
@@ -1102,7 +1111,8 @@ def run_once() -> bool:
                ["name", "org_id", "status", "managementip", "description", "virtualhost_id"])
     ok &= push("zbx-servers", by_cls["Server"],
                ["name", "org_id", "status", "managementip", "serialnumber", "brand_id", "model_id", "description"])
-    ok &= push("zbx-dbservers", by_cls["DBServer"], ["name", "org_id", "system_id"])
+    ok &= push("zbx-dbservers", by_cls["DBServer"],
+               ["name", "org_id", "status", "system_id"])
     ok &= push("zbx-network", by_cls["NetworkDevice"],
                ["name", "org_id", "status", "managementip", "serialnumber", "brand_id", "model_id", "networkdevicetype_id"])
     ok &= push("zbx-storage", by_cls["StorageSystem"],
