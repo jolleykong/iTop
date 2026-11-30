@@ -1,7 +1,7 @@
 #!/bin/sh
 # 在 10.0.1.116 上重编译 iTop 数据模型以应用 production.delta.xml
 # （当前累计：db_listener_ip kkv-3.1.3 / DBCluster+dbcluster_id kkv-3.1.4 /
-#   db_topology kkv-3.1.5）
+#   db_topology kkv-3.1.5 / DatacenterDevice.rack_u_start|rack_u_end kkv-3.1.6）
 #
 # 用法（root，在 10.0.1.116 上）：
 #   sh /opt/itop/apply-datamodel.sh            # 正式执行
@@ -93,6 +93,10 @@ echo "-- dbcluster 表 --"
 mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
   "SHOW COLUMNS FROM dbcluster" 2>/dev/null | cut -f1 | tr '\n' ' '
 echo
+echo "-- datacenterdevice 结构化 U 位（kkv-3.1.6） --"
+mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
+  "SHOW COLUMNS FROM datacenterdevice LIKE 'rack\_u\_%'" | cut -f1,2
+echo
 echo "-- REST：DBCluster 类是否可见（权限/模型） --"
 curl -s -X POST -d "auth_user=$ITOP_USER&auth_pwd=$ITOP_ADMIN_PWD" \
   --data-urlencode 'json_data={"operation":"core/get","class":"DBCluster","key":"SELECT DBCluster","output_fields":"id,name,listener_ip,cluster_type"}' \
@@ -109,4 +113,15 @@ o=list((d.get("objects") or {}).values())
 f=(o[0].get("fields",{}) if o else {})
 print("  objects=%d  dbcluster_id visible=%s  dbcluster_name visible=%s  db_topology 示例=%s" %
       (len(o), "dbcluster_id" in f, "dbcluster_name" in f, f.get("db_topology")))'
+echo "-- REST：Server 的结构化 U 位是否可读 --"
+curl -s -X POST -d "auth_user=$ITOP_USER&auth_pwd=$ITOP_ADMIN_PWD" \
+  --data-urlencode 'json_data={"operation":"core/get","class":"Server","key":"SELECT Server","output_fields":"id,name,rack_id,rack_u_start,rack_u_end"}' \
+  'http://127.0.0.1:8081/webservices/rest.php?version=1.3' \
+  | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+o=list((d.get("objects") or {}).values())
+f=(o[0].get("fields",{}) if o else {})
+print("  code=%s objects=%d  rack_u_start visible=%s  rack_u_end visible=%s" %
+      (d.get("code"), len(o), "rack_u_start" in f, "rack_u_end" in f))'
 echo "完成。备份目录：$BKP"

@@ -219,6 +219,36 @@
         </field>
       </fields>
     </class>
+
+    <!-- 机柜位置：把「设备在机柜的第几 U」变成结构化字段（kkv-3.1.6）
+
+         为什么必须结构化，不能继续塞 description：
+         zbx-servers / zbx-vms 的 `description` 是 Synchro `update=1` 字段，
+         每轮同步（4h）都会用采集值整段覆盖。此前 aiops 只能靠
+         description 里的「位置:Uxx」正则猜 U 位 —— 一旦 Synchro 覆盖，
+         猜到的位置就没了，设备被重新自动占位。结构化字段不在任何 DS 列里，
+         Synchro 不会碰它，REST 写入后能长期存活。
+
+         为什么挂在 DatacenterDevice（抽象父类）而不是 Server：
+         机柜容纳的是整个 PhysicalDevice 家族（Server / NetworkDevice /
+         StorageSystem / PDU / UPS），U 位对它们语义完全一致。
+
+         命名对齐 aiops 既有字段名（dc_rack_slots.start_u/end_u），
+         消费端不需要再做映射。 -->
+    <class id="DatacenterDevice" _delta="must_exist">
+      <fields>
+        <field id="rack_u_start" xsi:type="AttributeInteger" _delta="define">
+          <sql>rack_u_start</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+        <field id="rack_u_end" xsi:type="AttributeInteger" _delta="define">
+          <sql>rack_u_end</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+      </fields>
+    </class>
   </classes>
 </itop_design>
 <!--
