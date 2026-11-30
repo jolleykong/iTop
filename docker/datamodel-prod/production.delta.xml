@@ -379,6 +379,9 @@
           </items>
         </list>
       </presentation>
+      <!-- 新类必须带 methods 唯一标签，否则编译报
+           "Missing unique tag: methods"，整个 delta 加载失败。 -->
+      <methods/>
     </class>
 
     <!-- 服务→数据库实例的多对多中间类。严格照 iTop 原生 lnk* 类写法。 -->
@@ -442,6 +445,7 @@
           </items>
         </details>
       </presentation>
+      <methods/>
     </class>
   </classes>
 </itop_design>
