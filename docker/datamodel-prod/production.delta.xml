@@ -249,6 +249,200 @@
         </field>
       </fields>
     </class>
+
+    <!-- 应用服务静态声明 + 服务→多库依赖（kkv-3.1.7）
+
+         两个语义必须分开，否则看板承载树会被依赖边污染：
+           · 承载（AppService.host_id → Server）：唯一父，跟 DBServer.system_id 同型；
+             服务不是机柜里的实体，不占容量，随宿主走。
+           · 依赖（AppServiceUsesDB 中间类，多对多）：一个服务可连多库，
+             一个库可被多服务连；不占容量，不计入层级深度。
+
+         为什么是独立 classes 而不是复用 FunctionalCI.services_list：
+         官方 Service 是 ITIL 服务（有 SLA/合同/工单），语义过重；这里只是
+         「跑在 host 上的一个进程/应用」，用轻量 FunctionalCI 子类即可。
+         为什么中间类必须 cmdbAbstractObject + is_link=1（不是 Relation 父类）：
+         这是 iTop 原生 lnk* 类的写法（见 lnkConnectableCIToNetworkDevice），
+         才能被 AttributeLinkedSetIndirect 识别并支持双向导航。 -->
+    <class id="AppService" _created_in="itop-config-mgmt" _delta="define">
+      <parent>FunctionalCI</parent>
+      <properties>
+        <category>bizmodel,searchable</category>
+        <abstract>false</abstract>
+        <key_type>autoincrement</key_type>
+        <db_table>appservice</db_table>
+        <db_key_field>id</db_key_field>
+        <db_final_class_field/>
+        <naming>
+          <attributes>
+            <attribute id="name"/>
+          </attributes>
+          <complementary_attributes>
+            <attribute id="organization_name"/>
+          </complementary_attributes>
+        </naming>
+        <reconciliation>
+          <attributes>
+            <attribute id="name"/>
+            <attribute id="org_id"/>
+          </attributes>
+        </reconciliation>
+      </properties>
+      <fields>
+        <!-- 宿主：服务跑在哪台机器上。唯一父，不占机柜容量。 -->
+        <field id="host_id" xsi:type="AttributeExternalKey" _delta="define">
+          <sql>host_id</sql>
+          <target_class>Server</target_class>
+          <is_null_allowed>true</is_null_allowed>
+          <on_target_delete>DEL_MANUAL</on_target_delete>
+        </field>
+        <field id="host_name" xsi:type="AttributeExternalField" _delta="define">
+          <extkey_attcode>host_id</extkey_attcode>
+          <target_attcode>name</target_attcode>
+        </field>
+        <!-- 服务类型：静态声明的分类（如 oa / erp / middleware），自由文本。 -->
+        <field id="service_type" xsi:type="AttributeString" _delta="define">
+          <sql>service_type</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+        <!-- 实例键：同 host 上区分重名服务用；允许留空。 -->
+        <field id="instance_key" xsi:type="AttributeString" _delta="define">
+          <sql>instance_key</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+        <!-- 是否已被监控（Zabbix 等）。显式枚举，避免空值分不清「没有」和「不知道」。 -->
+        <field id="monitored" xsi:type="AttributeEnum" _delta="define">
+          <sql>monitored</sql>
+          <values>
+            <value id="no"><code>no</code></value>
+            <value id="yes"><code>yes</code></value>
+            <value id="unknown"><code>unknown</code></value>
+          </values>
+          <default_value>no</default_value>
+          <is_null_allowed>false</is_null_allowed>
+        </field>
+        <!-- 数据来源：static（人工声明）/ zabbix（采集认领）。认领后原地改这里。 -->
+        <field id="source" xsi:type="AttributeEnum" _delta="define">
+          <sql>source</sql>
+          <values>
+            <value id="static"><code>static</code></value>
+            <value id="zabbix"><code>zabbix</code></value>
+          </values>
+          <default_value>static</default_value>
+          <is_null_allowed>false</is_null_allowed>
+        </field>
+        <!-- 数据层标记（总纲 E3）：declared=静态声明的对象，与采集 CI 区分。 -->
+        <field id="data_layer" xsi:type="AttributeEnum" _delta="define">
+          <sql>data_layer</sql>
+          <values>
+            <value id="declared"><code>declared</code></value>
+            <value id="governed"><code>governed</code></value>
+          </values>
+          <default_value>declared</default_value>
+          <is_null_allowed>false</is_null_allowed>
+        </field>
+        <!-- 回链治理层的声明标识，幂等 upsert 的锚点。 -->
+        <field id="declared_ref" xsi:type="AttributeString" _delta="define">
+          <sql>declared_ref</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+        <!-- 反向依赖集合：服务→多库，走中间类 AppServiceUsesDB。 -->
+        <field id="dbservers_list" xsi:type="AttributeLinkedSetIndirect" _delta="define">
+          <linked_class>AppServiceUsesDB</linked_class>
+          <ext_key_to_me>appservice_id</ext_key_to_me>
+          <ext_key_to_remote>dbserver_id</ext_key_to_remote>
+          <count_min>0</count_min>
+          <count_max>0</count_max>
+          <duplicates/>
+        </field>
+      </fields>
+      <presentation>
+        <details>
+          <items>
+            <item id="name"><rank>10</rank></item>
+            <item id="service_type"><rank>20</rank></item>
+            <item id="host_name"><rank>30</rank></item>
+            <item id="monitored"><rank>40</rank></item>
+            <item id="source"><rank>50</rank></item>
+            <item id="data_layer"><rank>60</rank></item>
+            <item id="dbservers_list"><rank>70</rank></item>
+            <item id="description"><rank>80</rank></item>
+          </items>
+        </details>
+        <list>
+          <items>
+            <item id="host_name"><rank>10</rank></item>
+            <item id="monitored"><rank>20</rank></item>
+          </items>
+        </list>
+      </presentation>
+    </class>
+
+    <!-- 服务→数据库实例的多对多中间类。严格照 iTop 原生 lnk* 类写法。 -->
+    <class id="AppServiceUsesDB" _created_in="itop-config-mgmt" _delta="define">
+      <parent>cmdbAbstractObject</parent>
+      <properties>
+        <is_link>1</is_link>
+        <category>bizmodel</category>
+        <abstract>false</abstract>
+        <key_type>autoincrement</key_type>
+        <db_table>appserviceusesdb</db_table>
+        <db_key_field>id</db_key_field>
+        <db_final_class_field/>
+        <naming>
+          <attributes>
+            <attribute id="appservice_name"/>
+            <attribute id="dbserver_name"/>
+          </attributes>
+        </naming>
+        <reconciliation>
+          <attributes>
+            <attribute id="appservice_id"/>
+            <attribute id="dbserver_id"/>
+          </attributes>
+        </reconciliation>
+      </properties>
+      <fields>
+        <field id="appservice_id" xsi:type="AttributeExternalKey" _delta="define">
+          <sql>appservice_id</sql>
+          <target_class>AppService</target_class>
+          <is_null_allowed>false</is_null_allowed>
+          <on_target_delete>DEL_AUTO</on_target_delete>
+        </field>
+        <field id="appservice_name" xsi:type="AttributeExternalField" _delta="define">
+          <extkey_attcode>appservice_id</extkey_attcode>
+          <target_attcode>name</target_attcode>
+        </field>
+        <field id="dbserver_id" xsi:type="AttributeExternalKey" _delta="define">
+          <sql>dbserver_id</sql>
+          <target_class>DBServer</target_class>
+          <is_null_allowed>false</is_null_allowed>
+          <on_target_delete>DEL_AUTO</on_target_delete>
+        </field>
+        <field id="dbserver_name" xsi:type="AttributeExternalField" _delta="define">
+          <extkey_attcode>dbserver_id</extkey_attcode>
+          <target_attcode>name</target_attcode>
+        </field>
+        <!-- 依赖角色（如 primary/readonly/standby），自由文本，可空。 -->
+        <field id="role" xsi:type="AttributeString" _delta="define">
+          <sql>role</sql>
+          <default_value/>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+      </fields>
+      <presentation>
+        <details>
+          <items>
+            <item id="appservice_name"><rank>10</rank></item>
+            <item id="dbserver_name"><rank>20</rank></item>
+            <item id="role"><rank>30</rank></item>
+          </items>
+        </details>
+      </presentation>
+    </class>
   </classes>
 </itop_design>
 <!--

@@ -1,7 +1,8 @@
 #!/bin/sh
 # 在 10.0.1.116 上重编译 iTop 数据模型以应用 production.delta.xml
 # （当前累计：db_listener_ip kkv-3.1.3 / DBCluster+dbcluster_id kkv-3.1.4 /
-#   db_topology kkv-3.1.5 / DatacenterDevice.rack_u_start|rack_u_end kkv-3.1.6）
+#   db_topology kkv-3.1.5 / DatacenterDevice.rack_u_start|rack_u_end kkv-3.1.6 /
+#   AppService+AppServiceUsesDB 应用服务与多库依赖 kkv-3.1.7）
 #
 # 用法（root，在 10.0.1.116 上）：
 #   sh /opt/itop/apply-datamodel.sh            # 正式执行
@@ -124,4 +125,22 @@ o=list((d.get("objects") or {}).values())
 f=(o[0].get("fields",{}) if o else {})
 print("  code=%s objects=%d  rack_u_start visible=%s  rack_u_end visible=%s" %
       (d.get("code"), len(o), "rack_u_start" in f, "rack_u_end" in f))'
+echo "-- Appservice 表与多库依赖中间表（kkv-3.1.7） --"
+mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
+  "SHOW COLUMNS FROM appservice" 2>/dev/null | cut -f1 | tr '\n' ' '
+echo
+mysql -h127.0.0.1 -P23306 -u"$ITOP_DB_USER" -p"$ITOP_DB_PASS" -D itop -N -e \
+  "SHOW COLUMNS FROM appserviceusesdb" 2>/dev/null | cut -f1 | tr '\n' ' '
+echo
+echo "-- REST：AppService 类与字段可读 --"
+curl -s -X POST -d "auth_user=$ITOP_USER&auth_pwd=$ITOP_ADMIN_PWD" \
+  --data-urlencode 'json_data={"operation":"core/get","class":"AppService","key":"SELECT AppService","output_fields":"id,name,host_name,monitored,source,data_layer,dbservers_list"}' \
+  'http://127.0.0.1:8081/webservices/rest.php?version=1.3' \
+  | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+o=list((d.get("objects") or {}).values())
+f=(o[0].get("fields",{}) if o else {})
+print("  code=%s objects=%d  host_name visible=%s  monitored visible=%s  dbservers_list visible=%s" %
+      (d.get("code"), len(o), "host_name" in f, "monitored" in f, "dbservers_list" in f))'
 echo "完成。备份目录：$BKP"
