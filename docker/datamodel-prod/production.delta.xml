@@ -1,5 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <itop_design xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="3.3" load="strict">
+  <!-- 字典标签（kkv-3.1.8）：不补的话界面显示生码 power_state / stopped。
+       key 格式（读源码 AttributeEnum::GetValueLabel 确认，不是想当然的 ENUM: 前缀）：
+        属性标签  Class:<类>/Attribute:<属性>
+        枚举取值  Class:<类>/Attribute:<属性>/Value:<取值>
+      写成 `ENUM:...` 不会报错，界面照旧显示生码 —— 属静默失效，已踩过一次。 -->
+  <dictionaries>
+    <dictionary id="EN US" _delta="must_exist">
+      <entries>
+        <entry id="Class:VirtualMachine/Attribute:power_state" _delta="define"><![CDATA[Power state]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:running" _delta="define"><![CDATA[Running]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:stopped" _delta="define"><![CDATA[Powered off]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:suspended" _delta="define"><![CDATA[Suspended]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:unknown" _delta="define"><![CDATA[Unknown]]></entry>
+      </entries>
+    </dictionary>
+    <dictionary id="ZH CN" _delta="must_exist">
+      <entries>
+        <entry id="Class:VirtualMachine/Attribute:power_state" _delta="define"><![CDATA[电源状态]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:running" _delta="define"><![CDATA[运行中]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:stopped" _delta="define"><![CDATA[已关闭]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:suspended" _delta="define"><![CDATA[已挂起]]></entry>
+        <entry id="Class:VirtualMachine/Attribute:power_state/Value:unknown" _delta="define"><![CDATA[未知]]></entry>
+      </entries>
+    </dictionary>
+  </dictionaries>
+
   <classes>
     <!-- 数据库集群 / 共享监听服务组：一个对外入口地址 + 一组实例
          ⚠️ _created_in 必填（模块归属）：官方 delta 里所有新类的 define 都带
