@@ -69,6 +69,10 @@ $aDsDefs = [
             ['attcode' => 'status', 'reconcile' => false, 'update' => true],
             ['attcode' => 'managementip', 'reconcile' => false, 'update' => true],
             ['attcode' => 'description', 'reconcile' => false, 'update' => true],
+            // power_state（kkv-3.1.8）：vCenter runtime.powerState 的落点，
+            // 让「已关闭」在 CMDB 里可见，而不是靠名字（[暂时关机]xxx）表达。
+            // 不设 reconcile：它是运行态，随时变化，不能参与身份对账。
+            ['attcode' => 'power_state', 'reconcile' => false, 'update' => true],
             // virtualhost_id 必填：宿主线索缺失期统一指向占位宿主
             ['attcode' => 'virtualhost_id', 'reconcile' => false, 'update' => true, 'extkey' => true],
         ],

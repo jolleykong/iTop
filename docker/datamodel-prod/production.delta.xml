@@ -447,6 +447,64 @@
       </presentation>
       <methods/>
     </class>
+    <!-- 虚拟机电源状态（kkv-3.1.8）
+
+         为什么需要它：CMDB 里「资产在用/退役」与「设备开机/关机」是两条正交的轴。
+         此前 VM 关机这件事只能靠名字（`[暂时关机]xxx`）或 Zabbix 停监控间接表达，
+         于是出现两个问题：① 名字承担状态语义，开机后还要改名；② 无法按状态统计
+         「我有多少台 VM 正关机」。现在由采集侧读 vCenter 的 runtime.powerState
+         落到本字段，等于把客观事实显式化。
+
+         取值（与 cipipe 的 power_state 属性一一对应）：
+           running   poweredOn
+           stopped   poweredOff
+           suspended suspended
+           unknown   采集不到（非 VMware 来源 / 新增未采）
+
+         ⚠️ 给**已有类**加字段时，delta 里只放 <fields>，**不要**在同一份 delta
+         里加 <presentation> 的 item —— 实测这样会让字段定义静默不进模型
+         （与 rack_u_start/rack_u_end 同一踩坑）。presentation 单独一轮再加。 -->
+    <class id="VirtualMachine" _delta="must_exist">
+      <fields>
+        <field id="power_state" xsi:type="AttributeEnum" _delta="define">
+          <sql>power_state</sql>
+          <values>
+            <value id="running">
+              <code>running</code>
+            </value>
+            <value id="stopped">
+              <code>stopped</code>
+            </value>
+            <value id="suspended">
+              <code>suspended</code>
+            </value>
+            <value id="unknown">
+              <code>unknown</code>
+            </value>
+          </values>
+          <default_value>unknown</default_value>
+          <is_null_allowed>true</is_null_allowed>
+        </field>
+      </fields>
+      <presentation>
+        <details>
+          <items>
+            <item id="col:col1" _delta="merge">
+              <items>
+                <item id="fieldset:Server:baseinfo" _delta="merge">
+                  <items>
+                    <item id="power_state" _delta="define">
+                      <rank>35</rank>
+                    </item>
+                  </items>
+                </item>
+              </items>
+            </item>
+          </items>
+        </details>
+      </presentation>
+    </class>
+
   </classes>
 </itop_design>
 <!--
